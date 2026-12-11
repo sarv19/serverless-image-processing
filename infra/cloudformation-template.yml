@@ -45,7 +45,7 @@ Resources:
       Handler: index.handler
       Role: !GetAtt LambdaExecutionRole.Arn
       FunctionName: ImageHandlerFunction
-      Runtime: nodejs14.x
+      Runtime: nodejs24.x
       Timeout: 30
       MemorySize: 256
       Code:

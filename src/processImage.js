@@ -1,53 +1,47 @@
-const AWS = require('aws-sdk');
+const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
+const {
+    RekognitionClient,
+    DetectFacesCommand,
+    DetectModerationLabelsCommand,
+} = require('@aws-sdk/client-rekognition');
 const sharp = require('sharp');
-const rekognition = new AWS.Rekognition();
 const calculateCropParameters = require('./calculateCropParameters');
 const createResponse = require('./createResponse');
 
-module.exports = async function processImage(event) {
-    const { imageKey, feature } = JSON.parse(event.body);
+function createImageProcessor({ s3 = new S3Client({}), rekognition = new RekognitionClient({}) } = {}) {
+    return async function processImage(event) {
+        const { imageKey, feature } = JSON.parse(event.body);
+        const originalImage = await s3.send(new GetObjectCommand({
+            Bucket: 'your-source-bucket',
+            Key: imageKey,
+        }));
+        const imageBuffer = Buffer.from(await originalImage.Body.transformToByteArray());
 
-    const s3 = new AWS.S3();
-    const originalImage = await s3.getObject({
-        Bucket: 'your-source-bucket',
-        Key: imageKey,
-    }).promise();
-
-    const imageBase64 = originalImage.Body.toString('base64');
-
-    let rekognitionParams = {};
-    switch (feature) {
-        case 'smartCropping':
-            rekognitionParams = {
-                Image: {
-                    Bytes: Buffer.from(imageBase64, 'base64'),
-                },
-                Attributes: ['ALL'],
-            };
-            const faces = await rekognition.detectFaces(rekognitionParams).promise();
-            const cropParams = calculateCropParameters(faces);
-            const croppedImageBuffer = await sharp(originalImage.Body)
-                .extract({ left: cropParams.left, top: cropParams.top, width: cropParams.width, height: cropParams.height })
-                .toBuffer();
-            return createResponse(croppedImageBuffer);
-        case 'contentModeration':
-            rekognitionParams = {
-                Image: {
-                    Bytes: Buffer.from(imageBase64, 'base64'),
-                },
-                MinConfidence: 80,
-            };
-            const moderationLabels = await rekognition.detectModerationLabels(rekognitionParams).promise();
-            if (moderationLabels.ModerationLabels.length > 0) {
-                const blurredImageBuffer = await sharp(originalImage.Body).blur(10).toBuffer();
-                return createResponse(blurredImageBuffer);
-            } else {
-                return createResponse(originalImage.Body);
+        switch (feature) {
+            case 'smartCropping': {
+                const faces = await rekognition.send(new DetectFacesCommand({
+                    Image: { Bytes: imageBuffer },
+                    Attributes: ['ALL'],
+                }));
+                const cropParams = calculateCropParameters(faces);
+                const croppedImageBuffer = await sharp(imageBuffer).extract(cropParams).toBuffer();
+                return createResponse(croppedImageBuffer);
             }
-        default:
-            return {
-                statusCode: 400,
-                body: JSON.stringify('Invalid feature specified'),
-            };
-    }
-};
+            case 'contentModeration': {
+                const labels = await rekognition.send(new DetectModerationLabelsCommand({
+                    Image: { Bytes: imageBuffer },
+                    MinConfidence: 80,
+                }));
+                const result = labels.ModerationLabels.length > 0
+                    ? await sharp(imageBuffer).blur(10).toBuffer()
+                    : imageBuffer;
+                return createResponse(result);
+            }
+            default:
+                return { statusCode: 400, body: JSON.stringify('Invalid feature specified') };
+        }
+    };
+}
+
+module.exports = createImageProcessor();
+module.exports.createImageProcessor = createImageProcessor;

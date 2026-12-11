@@ -283,3 +283,13 @@ The Serverless Image Handler is an evolving project, and we have exciting plans 
 
 2. **Auto-scaling and Performance Optimization:**
    - *Description:* Implement auto-scaling mechanisms and further optimize performance to handle varying workloads efficiently.
+## Local development
+
+Use Node.js 24.15 or later. Runtime dependencies use the modular AWS SDK v3 clients and Sharp.
+
+```sh
+npm ci
+npm test
+```
+
+Tests process local sample images and mock AWS calls. The CloudFormation template targets the Node.js 24 Lambda runtime; build deployment packages for the matching Lambda operating system and architecture.
